@@ -21,16 +21,17 @@
     names: Array.isArray(saved.names) && saved.names.length ? saved.names : ['', '', ''],
     cats: Array.isArray(saved.cats) ? saved.cats.filter((c) => BANK[c]) : Object.keys(BANK),
     imposters: saved.imposters || 1,
+    narrator: !!saved.narrator,
   };
   if (!form.cats.length) form.cats = Object.keys(BANK);
   const saveForm = () => write(SETUP_KEY, form);
 
   // ---------- screens ----------
-  const SCREENS = ['setup', 'pass', 'cardScreen', 'clues', 'voteScreen', 'guessScreen', 'result'];
+  const SCREENS = ['setup', 'narrate', 'pass', 'cardScreen', 'clues', 'voteScreen', 'guessScreen', 'result'];
   function show(id) {
     SCREENS.forEach((x) => ($(x).hidden = x !== id));
     // The menu is for mid-round; the card screen stays clean so nothing distracts from the secret.
-    $('menuBtn').hidden = !['pass', 'clues', 'voteScreen', 'guessScreen'].includes(id);
+    $('menuBtn').hidden = !['narrate', 'pass', 'clues', 'voteScreen', 'guessScreen'].includes(id);
     window.scrollTo(0, 0);
   }
 
@@ -40,8 +41,11 @@
     if (!r) return startRound();
     // Never resume onto a secret card after a reload: drop back to the pass screen.
     const phase = r.phase === 'card' ? 'pass' : r.phase;
-    ({ pass: renderPass, clues: renderClues, vote: renderVote, guess: renderGuess, result: renderResult })[phase]();
+    ({ narrate: renderNarrate, pass: renderPass, clues: renderClues, vote: renderVote, guess: renderGuess, result: renderResult })[phase]();
   }
+
+  // Players taking part in the current round (excludes the narrator).
+  const roundPlayers = () => (s.round && s.round.players) || s.players;
 
   // ---------- setup ----------
   const nameCount = () => form.names.map(L.cleanName).filter(Boolean).length;
@@ -89,12 +93,14 @@
       cats.appendChild(b);
     });
     $('allCats').textContent = form.cats.length === Object.keys(BANK).length ? 'Clear' : 'Select all';
+    $('narratorMode').checked = form.narrator;
+    $('catCard').hidden = form.narrator; // the narrator supplies the word, so categories don't apply
     updateSetupMeta();
   }
 
   function updateSetupMeta() {
     const n = nameCount();
-    const max = L.maxImposters(Math.max(n, L.MIN_PLAYERS));
+    const max = L.maxImposters(Math.max(L.playingCount(n, form.narrator), L.MIN_PLAYERS));
     if (form.imposters > max) form.imposters = max;
     $('playerCount').textContent = `${n} of ${L.MAX_PLAYERS}`;
     $('maxImp').textContent = max;
@@ -115,30 +121,73 @@
     form.cats = form.cats.length === Object.keys(BANK).length ? [] : Object.keys(BANK);
     saveForm(); renderSetup();
   });
+  $('narratorMode').addEventListener('change', (e) => { form.narrator = e.target.checked; saveForm(); renderSetup(); });
   $('impMinus').addEventListener('click', () => { form.imposters--; saveForm(); updateSetupMeta(); });
   $('impPlus').addEventListener('click', () => { form.imposters++; saveForm(); updateSetupMeta(); });
 
   $('startBtn').addEventListener('click', () => {
-    const err = L.validateSetup(form.names, form.cats, form.imposters);
+    const err = L.validateSetup(form.names, form.cats, form.imposters, form.narrator);
     if (err) { $('setupError').textContent = err; buzz(30); return; }
     document.activeElement && document.activeElement.blur();
-    s = L.newSession(form.names, form.cats, form.imposters);
+    s = L.newSession(form.names, form.cats, form.imposters, form.narrator);
     startRound();
   });
 
   // ---------- round ----------
   function startRound() {
+    if (s.narrator) {
+      s.round = { phase: 'narrate' };
+      save();
+      return renderNarrate();
+    }
     L.deal(s, BANK);
     s.round.phase = 'pass';
     save();
     renderPass();
   }
 
+  // ---------- narrator ----------
+  function renderNarrate() {
+    show('narrate');
+    const who = L.currentNarrator(s);
+    $('narrateRound').textContent = `Round ${s.rounds + 1}`;
+    $('narrateName').textContent = who;
+    $('customWord').value = '';
+    $('customCat').value = '';
+    $('narrateError').textContent = '';
+    const pick = $('narratorPick');
+    pick.innerHTML = '';
+    s.players.forEach((p, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip' + (p === who ? ' on' : '');
+      b.setAttribute('aria-pressed', p === who);
+      b.textContent = p;
+      b.addEventListener('click', () => { s.narratorIndex = i; save(); renderNarrate(); });
+      pick.appendChild(b);
+    });
+  }
+  $('customWord').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('customCat').focus(); } });
+  $('customCat').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('customCat').blur(); } });
+  $('dealBtn').addEventListener('click', () => {
+    const word = $('customWord').value.trim();
+    if (!word) { $('narrateError').textContent = 'Type a secret word first'; buzz(30); $('customWord').focus(); return; }
+    document.activeElement && document.activeElement.blur();
+    L.deal(s, BANK, undefined, { word, category: $('customCat').value });
+    $('customWord').value = '';
+    $('customCat').value = '';
+    s.round.phase = 'pass';
+    save();
+    renderPass();
+  });
+
+  const catLabel = (r) => r.category || `${r.narrator}'s pick`;
+
   function renderPass() {
     const r = s.round;
-    const name = s.players[r.revealIndex];
+    const name = roundPlayers()[r.revealIndex];
     show('pass');
-    $('passStep').textContent = `Player ${r.revealIndex + 1} of ${s.players.length}`;
+    $('passStep').textContent = `Player ${r.revealIndex + 1} of ${roundPlayers().length}`;
     $('passAvatar').textContent = name.charAt(0).toUpperCase();
     $('passName').textContent = name;
     $('revealName').textContent = name;
@@ -146,7 +195,7 @@
 
   $('revealBtn').addEventListener('click', () => {
     const r = s.round;
-    const card = L.cardFor(s, s.players[r.revealIndex]);
+    const card = L.cardFor(s, roundPlayers()[r.revealIndex]);
     r.phase = 'card';
     save();
     const el = $('secret');
@@ -157,7 +206,7 @@
         <span class="cat">Listen to the clues, blend in, and try to work out the word.</span>`;
     } else {
       el.className = 'secret crew';
-      el.innerHTML = `<span class="kicker">${esc(card.category)}</span>
+      el.innerHTML = `<span class="kicker">${esc(catLabel(r))}</span>
         <span class="word">${esc(card.word)}</span>
         <span class="cat">Find the imposter. Don't make it too easy.</span>`;
     }
@@ -169,17 +218,18 @@
     const r = s.round;
     $('secret').innerHTML = '';
     r.revealIndex += 1;
-    if (r.revealIndex >= s.players.length) { r.phase = 'clues'; save(); renderClues(); }
+    if (r.revealIndex >= roundPlayers().length) { r.phase = 'clues'; save(); renderClues(); }
     else { r.phase = 'pass'; save(); renderPass(); }
   });
 
   function renderClues() {
     const r = s.round;
     show('clues');
-    $('clueRound').textContent = s.rounds + 1;
+    $('clueRound').textContent = s.rounds + 1 + (r.narrator ? ` · Narrator: ${r.narrator}` : '');
     $('starterName').textContent = r.starter;
-    const start = s.players.indexOf(r.starter);
-    const order = s.players.map((_, i) => s.players[(start + i) % s.players.length]);
+    const ps = roundPlayers();
+    const start = ps.indexOf(r.starter);
+    const order = ps.map((_, i) => ps[(start + i) % ps.length]);
     $('order').innerHTML = order.map((p) => `<li>${esc(p)}</li>`).join('');
   }
   $('toVote').addEventListener('click', () => { s.round.phase = 'vote'; s.round.picks = []; save(); renderVote(); });
@@ -195,7 +245,7 @@
       : `Talk it over, then tap the ${need} players the group votes out.`;
     const list = $('voteList');
     list.innerHTML = '';
-    s.players.forEach((p) => {
+    roundPlayers().forEach((p) => {
       const b = document.createElement('button');
       b.type = 'button';
       const on = r.picks.includes(p);
@@ -233,7 +283,7 @@
     $('peekWord').hidden = false;
     $('guessWord').hidden = true;
     $('guessBtns').hidden = true;
-    $('guessWord').innerHTML = `<span class="muted">${esc(r.category)}</span><b>${esc(r.word)}</b>`;
+    $('guessWord').innerHTML = `<span class="muted">${esc(catLabel(r))}</span><b>${esc(r.word)}</b>`;
   }
   $('peekWord').addEventListener('click', () => {
     $('peekWord').hidden = true;
@@ -258,24 +308,37 @@
     $('banner').className = 'banner ' + head[0];
     $('banner').innerHTML = `<span class="kicker">${head[1]}</span>
       <span class="word">${esc(r.word)}</span>
-      <span class="cat">${esc(r.category)} · ${head[2]}</span>`;
+      <span class="cat">${esc(catLabel(r))} · ${head[2]}</span>`;
 
     $('roundsPlayed').textContent = `${s.rounds} ${s.rounds === 1 ? 'round' : 'rounds'}`;
     $('split').innerHTML = `<div><b>${s.crewWins}</b><span>Crew wins</span></div><div><b>${s.imposterWins}</b><span>Imposter wins</span></div>`;
-    const lastPoints = (p) => r.result === 'crew' ? (r.imposters.includes(p) ? 0 : L.POINTS_CREW) : (r.imposters.includes(p) ? L.POINTS_IMPOSTER : 0);
+    const inRound = roundPlayers();
+    const lastPoints = (p) => !inRound.includes(p) ? 0
+      : r.result === 'crew' ? (r.imposters.includes(p) ? 0 : L.POINTS_CREW) : (r.imposters.includes(p) ? L.POINTS_IMPOSTER : 0);
     $('standings').innerHTML = L.standings(s).map((p, i) => {
       const gain = lastPoints(p.name);
       return `<li class="${r.imposters.includes(p.name) ? 'was-imp' : ''}">
         <span class="rank">${i + 1}</span>
-        <span class="sname"><span>${esc(p.name)}${r.imposters.includes(p.name) ? '<span class="tag">imposter</span>' : ''}</span>
-          ${p.imposter ? `<small>Imposter ${p.imposter}× · won ${p.imposterWins}</small>` : ''}</span>
+        <span class="sname"><span>${esc(p.name)}${r.imposters.includes(p.name) ? '<span class="tag">imposter</span>' : ''}${p.name === r.narrator ? '<span class="tag narr">narrator</span>' : ''}</span>
+          ${statLine(p)}</span>
         ${gain ? `<span class="gain">+${gain}</span>` : ''}
         <span class="pts">${p.points}</span>
       </li>`;
     }).join('');
   }
 
-  $('nextRound').addEventListener('click', startRound);
+  function statLine(p) {
+    const bits = [];
+    if (p.imposter) bits.push(`Imposter ${p.imposter}× · won ${p.imposterWins}`);
+    if (p.narrated) bits.push(`Narrated ${p.narrated}×`);
+    return bits.length ? `<small>${bits.join(' · ')}</small>` : '';
+  }
+
+  // Next round: the narrator seat moves to the next player. Skip keeps the same narrator.
+  $('nextRound').addEventListener('click', () => {
+    if (s.narrator) s.narratorIndex = ((s.narratorIndex || 0) + 1) % s.players.length;
+    startRound();
+  });
 
   // ---------- reset ----------
   const confirm = $('confirm');

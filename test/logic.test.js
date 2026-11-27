@@ -139,3 +139,55 @@ test('isValid accepts a real session and rejects junk', () => {
   assert.ok(L.isValid(L.newSession(NAMES, ALL, 1)));
   for (const v of [null, {}, { players: ['a'] }, 'x']) assert.ok(!L.isValid(v));
 });
+
+// ---------- narrator mode ----------
+
+test('narrator setup: needs 4 people, no categories required, imposter cap uses players minus narrator', () => {
+  assert.match(L.validateSetup(['A', 'B', 'C'], [], 1, true), /at least 4/);
+  assert.strictEqual(L.validateSetup(['A', 'B', 'C', 'D'], [], 1, true), '');
+  assert.match(L.validateSetup(['A', 'B', 'C', 'D', 'E'], [], 2, true), /Too many/); // 4 playing -> max 1
+  assert.strictEqual(L.validateSetup(['A', 'B', 'C', 'D', 'E', 'F'], [], 2, true), ''); // 5 playing -> max 2
+  assert.ok(L.isValid(L.newSession(NAMES, [], 1, true)));
+});
+
+test('narrator round: uses the typed word, narrator sits out of cards, imposters and first clue', () => {
+  for (let i = 0; i < 200; i++) {
+    const s = L.newSession(NAMES, [], 1, true);
+    s.narratorIndex = 2; // Cat narrates
+    const r = L.deal(s, CATEGORIES, undefined, { word: '  Hot   air balloon ', category: ' Things ' });
+    assert.strictEqual(r.narrator, 'Cat');
+    assert.strictEqual(r.word, 'Hot air balloon');
+    assert.strictEqual(r.category, 'Things');
+    assert.deepStrictEqual(r.players, ['Ann', 'Bob', 'Dan', 'Eve']);
+    assert.ok(!r.imposters.includes('Cat'));
+    assert.notStrictEqual(r.starter, 'Cat');
+  }
+});
+
+test('narrator round requires a word; category is optional', () => {
+  const s = L.newSession(NAMES, [], 1, true);
+  assert.throws(() => L.deal(s, CATEGORIES, undefined, { word: '   ' }));
+  const r = L.deal(s, CATEGORIES, undefined, { word: 'Tacos' });
+  assert.strictEqual(r.category, '');
+});
+
+test('narrator scores nothing on a crew win and is counted as having narrated', () => {
+  const s = L.newSession(NAMES, [], 1, true);
+  s.narratorIndex = 0; // Ann narrates
+  L.deal(s, CATEGORIES, undefined, { word: 'Tacos' });
+  s.round.imposters = ['Eve'];
+  L.vote(s, ['Eve']);
+  L.guess(s, false);
+  assert.strictEqual(s.scores.Ann.points, 0);
+  assert.strictEqual(s.scores.Ann.narrated, 1);
+  for (const p of ['Bob', 'Cat', 'Dan']) assert.strictEqual(s.scores[p].points, 1);
+  assert.strictEqual(s.scores.Eve.points, 0);
+});
+
+test('currentNarrator rotates around the table', () => {
+  const s = L.newSession(NAMES, [], 1, true);
+  const seen = [];
+  for (let i = 0; i < 6; i++) { seen.push(L.currentNarrator(s)); s.narratorIndex = (s.narratorIndex + 1) % s.players.length; }
+  assert.deepStrictEqual(seen, ['Ann', 'Bob', 'Cat', 'Dan', 'Eve', 'Ann']);
+  assert.strictEqual(L.currentNarrator(L.newSession(NAMES, ALL, 1)), null);
+});

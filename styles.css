@@ -131,6 +131,19 @@ h2 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
 
 .error { color: var(--bad); text-align: center; font-weight: 600; margin: 0; min-height: 1.2em; }
 
+/* narrator */
+.field-label { display: block; font-size: 14px; font-weight: 650; margin: 2px 0 8px; }
+.field-label .muted { font-weight: 500; font-size: 13px; }
+.text-in {
+  width: 100%; border: 0; outline: 0; background: var(--surface-2); color: var(--text);
+  font: inherit; font-size: 18px; padding: 14px; border-radius: 14px; margin-bottom: 14px;
+  -webkit-user-select: text; user-select: text;
+}
+.text-in:last-child { margin-bottom: 0; }
+.text-in:focus { box-shadow: 0 0 0 2px var(--accent); }
+.text-in::placeholder { color: var(--muted); }
+.tag.narr { color: var(--accent); background: var(--accent-soft); }
+
 /* ---------- buttons ---------- */
 .btn {
   appearance: none; border: 0; font: inherit; font-weight: 650; font-size: 17px;

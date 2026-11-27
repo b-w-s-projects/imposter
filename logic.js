@@ -38,25 +38,31 @@
     return String(name || '').trim().replace(/\s+/g, ' ').slice(0, 16);
   }
 
+  /** Players who actually play a round: everyone, minus the narrator when narrator mode is on. */
+  function playingCount(total, narrator) { return total - (narrator ? 1 : 0); }
+
   /** Validate setup. Returns an error string, or '' if ok. */
-  function validateSetup(names, categories, imposters) {
+  function validateSetup(names, categories, imposters, narrator = false) {
     const list = names.map(cleanName).filter(Boolean);
-    if (list.length < MIN_PLAYERS) return `Add at least ${MIN_PLAYERS} players`;
+    const min = MIN_PLAYERS + (narrator ? 1 : 0);
+    if (list.length < min) return narrator ? `Narrator mode needs at least ${min} people` : `Add at least ${min} players`;
     if (list.length > MAX_PLAYERS) return `At most ${MAX_PLAYERS} players`;
     const lower = list.map((n) => n.toLowerCase());
     if (new Set(lower).size !== lower.length) return 'Each player needs a different name';
-    if (!categories.length) return 'Pick at least one category';
-    if (imposters < 1 || imposters > maxImposters(list.length)) return 'Too many imposters for this group';
+    if (!narrator && !categories.length) return 'Pick at least one category';
+    if (imposters < 1 || imposters > maxImposters(playingCount(list.length, narrator))) return 'Too many imposters for this group';
     return '';
   }
 
-  function newSession(names, categories, imposters) {
+  function newSession(names, categories, imposters, narrator = false) {
     const players = names.map(cleanName).filter(Boolean);
     return {
       players,
       categories: categories.slice(),
       imposters,
-      scores: Object.fromEntries(players.map((p) => [p, { points: 0, imposter: 0, imposterWins: 0 }])),
+      narrator: !!narrator,                          // one person picks the word each round and sits out
+      narratorIndex: 0,                              // rotates one seat each round
+      scores: Object.fromEntries(players.map((p) => [p, { points: 0, imposter: 0, imposterWins: 0, narrated: 0 }])),
       rounds: 0,
       crewWins: 0,
       imposterWins: 0,
@@ -76,15 +82,30 @@
     return { category, word };
   }
 
+  /** Who narrates the current round (narrator mode only). */
+  function currentNarrator(s) {
+    return s.narrator ? s.players[((s.narratorIndex || 0) % s.players.length + s.players.length) % s.players.length] : null;
+  }
+
   /** Deal a new round: word, imposters, a random first clue-giver.
-   *  Anyone can go first, imposters included: it makes for funny rounds. */
-  function deal(s, bank, rand = randInt) {
-    const { category, word } = pickWord(s, bank, rand);
-    const imposters = sample(s.players.length, s.imposters, rand).map((i) => s.players[i]);
+   *  Anyone can go first, imposters included: it makes for funny rounds.
+   *  In narrator mode pass { word, category } typed by the narrator; the narrator sits the round out. */
+  function deal(s, bank, rand = randInt, custom = null) {
+    const narrator = currentNarrator(s);
+    let category, word;
+    if (s.narrator) {
+      word = String((custom && custom.word) || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      category = String((custom && custom.category) || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+      if (!word) throw new Error('narrator must provide a word');
+    } else {
+      ({ category, word } = pickWord(s, bank, rand));
+    }
+    const players = s.players.filter((p) => p !== narrator);
+    const imposters = sample(players.length, s.imposters, rand).map((i) => players[i]);
     s.round = {
-      category, word, imposters,
+      category, word, imposters, players, narrator,
       revealIndex: 0,                 // whose turn it is to look at the phone
-      starter: s.players[rand(s.players.length)],
+      starter: players[rand(players.length)],
       votes: null, caught: null, guessed: null, result: null,
     };
     return s.round;
@@ -116,11 +137,13 @@
   function finish(s, result) {
     const r = s.round;
     r.result = result;
+    const players = r.players || s.players;
     s.rounds += 1;
+    if (r.narrator) s.scores[r.narrator].narrated = (s.scores[r.narrator].narrated || 0) + 1;
     for (const p of r.imposters) s.scores[p].imposter += 1;
     if (result === 'crew') {
       s.crewWins += 1;
-      for (const p of s.players) if (!r.imposters.includes(p)) s.scores[p].points += POINTS_CREW;
+      for (const p of players) if (!r.imposters.includes(p)) s.scores[p].points += POINTS_CREW;
     } else {
       s.imposterWins += 1;
       for (const p of r.imposters) { s.scores[p].points += POINTS_IMPOSTER; s.scores[p].imposterWins += 1; }
@@ -136,15 +159,15 @@
   function isValid(s) {
     try {
       return Array.isArray(s.players) && s.players.length >= MIN_PLAYERS &&
-        Array.isArray(s.categories) && s.categories.length > 0 &&
+        Array.isArray(s.categories) && (s.narrator || s.categories.length > 0) &&
         s.players.every((p) => s.scores[p]) && Number.isInteger(s.rounds) && Array.isArray(s.used);
     } catch (_) { return false; }
   }
 
   const api = {
     MIN_PLAYERS, MAX_PLAYERS, POINTS_CREW, POINTS_IMPOSTER,
-    randInt, sample, maxImposters, cleanName, validateSetup,
-    newSession, pickWord, deal, cardFor, vote, guess, standings, isValid,
+    randInt, sample, maxImposters, playingCount, cleanName, validateSetup,
+    newSession, pickWord, currentNarrator, deal, cardFor, vote, guess, standings, isValid,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.IMP = api;

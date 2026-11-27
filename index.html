@@ -31,7 +31,14 @@
       <button class="btn soft" id="addPlayer" type="button">+ Add player</button>
     </section>
 
-    <section class="card">
+    <section class="card settings">
+      <label class="row">
+        <div><b>Narrator mode</b><span class="muted">One person types the word each round and sits out. Rotates every round.</span></div>
+        <input type="checkbox" class="switch" id="narratorMode" />
+      </label>
+    </section>
+
+    <section class="card" id="catCard">
       <div class="card-head"><h2>Categories</h2><button class="link" id="allCats" type="button">Select all</button></div>
       <div class="chips" id="catList"></div>
     </section>
@@ -49,6 +56,30 @@
 
     <p class="error" id="setupError" role="alert"></p>
     <button class="btn primary sticky" id="startBtn" type="button">Start session</button>
+  </main>
+
+  <!-- ============ NARRATE ============ -->
+  <main class="screen" id="narrate" hidden>
+    <header class="masthead left">
+      <p class="step" id="narrateRound"></p>
+      <h1><span id="narrateName"></span>, pick the word</h1>
+      <p class="sub">Everyone else, look away. The narrator doesn't play this round.</p>
+    </header>
+
+    <section class="card">
+      <label class="field-label" for="customWord">Secret word</label>
+      <input class="text-in" id="customWord" type="text" maxlength="40" placeholder="e.g. Pickleball" autocapitalize="sentences" spellcheck="false" autocomplete="off" enterkeyhint="next" />
+      <label class="field-label" for="customCat">Category <span class="muted">(optional, only the crew see it)</span></label>
+      <input class="text-in" id="customCat" type="text" maxlength="30" placeholder="e.g. Sports" autocapitalize="sentences" spellcheck="false" autocomplete="off" enterkeyhint="done" />
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Narrator</h2><span class="count">Tap to change</span></div>
+      <div class="chips" id="narratorPick"></div>
+    </section>
+
+    <p class="error" id="narrateError" role="alert"></p>
+    <button class="btn primary sticky" id="dealBtn" type="button">Deal the cards</button>
   </main>
 
   <!-- ============ PASS ============ -->

@@ -1,7 +1,8 @@
 # Imposter
 
 Pass-the-phone party game for iPhone. Everyone sees the secret word except the imposter;
-give clues, vote, and the caught imposter gets one guess at the word. Tracks points per
+give clues, vote, and the caught imposter gets one guess at the word. Optional narrator
+mode: one person types the word each round and sits out; the seat rotates. Tracks points per
 player, crew vs. imposter wins, and rounds for the session.
 
 Static HTML/CSS/JS, no build step. Game data is stored only in the browser's localStorage.
