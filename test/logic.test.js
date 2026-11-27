@@ -1,0 +1,141 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const L = require('../logic.js');
+const { CATEGORIES } = require('../words.js');
+
+const NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'];
+const ALL = Object.keys(CATEGORIES);
+
+test('word bank: every category has words, no duplicates within a category', () => {
+  for (const [name, c] of Object.entries(CATEGORIES)) {
+    assert.ok(c.words.length >= 15, `${name} has enough words`);
+    assert.strictEqual(new Set(c.words).size, c.words.length, `${name} has no duplicates`);
+  }
+});
+
+test('randInt stays in range and covers every value', () => {
+  const seen = new Set();
+  for (let i = 0; i < 2000; i++) { const x = L.randInt(7); assert.ok(x >= 0 && x < 7); seen.add(x); }
+  assert.strictEqual(seen.size, 7);
+});
+
+test('imposter choice is fair across players (chi-square sanity check)', () => {
+  const n = 5, trials = 25000, counts = Array(n).fill(0);
+  for (let i = 0; i < trials; i++) counts[L.sample(n, 1)[0]]++;
+  const exp = trials / n;
+  const chi = counts.reduce((a, c) => a + (c - exp) ** 2 / exp, 0);
+  assert.ok(chi < 18.47, `chi-square ${chi.toFixed(2)} below p=0.001 cutoff (df=4)`);
+});
+
+test('sample returns distinct indices', () => {
+  for (let i = 0; i < 500; i++) {
+    const s = L.sample(6, 3);
+    assert.strictEqual(new Set(s).size, 3);
+    s.forEach((x) => assert.ok(x >= 0 && x < 6));
+  }
+});
+
+test('setup validation', () => {
+  assert.match(L.validateSetup(['A', 'B', ''], ALL, 1), /at least 3/);
+  assert.match(L.validateSetup(['A', 'b', 'a '], ALL, 1), /different name/);
+  assert.match(L.validateSetup(NAMES, [], 1), /category/);
+  assert.match(L.validateSetup(NAMES, ALL, 3), /Too many/);
+  assert.strictEqual(L.validateSetup(NAMES, ALL, 2), '');
+  assert.strictEqual(L.maxImposters(3), 1);
+  assert.strictEqual(L.maxImposters(5), 2);
+  assert.strictEqual(L.maxImposters(7), 3);
+});
+
+test('deal: crew see the word; imposters get no word, category or partner names', () => {
+  const s = L.newSession(NAMES, ['Food'], 2);
+  const r = L.deal(s, CATEGORIES);
+  assert.strictEqual(r.imposters.length, 2);
+  assert.ok(CATEGORIES.Food.words.includes(r.word));
+  for (const p of NAMES) {
+    const card = L.cardFor(s, p);
+    if (r.imposters.includes(p)) assert.deepStrictEqual(card, { imposter: true });
+    else assert.deepStrictEqual(card, { imposter: false, category: 'Food', word: r.word });
+  }
+});
+
+test('first clue-giver is random across all players, imposters included', () => {
+  const firsts = new Set(); let imposterFirst = 0;
+  for (let i = 0; i < 400; i++) {
+    const s = L.newSession(NAMES, ALL, 1);
+    const r = L.deal(s, CATEGORIES);
+    firsts.add(r.starter);
+    if (r.imposters.includes(r.starter)) imposterFirst++;
+  }
+  assert.strictEqual(firsts.size, NAMES.length);
+  assert.ok(imposterFirst > 0, 'an imposter sometimes goes first');
+});
+
+test('words do not repeat within a session until the pool runs out', () => {
+  const s = L.newSession(NAMES, ['Holidays'], 1);
+  const total = CATEGORIES.Holidays.words.length;
+  const seen = new Set();
+  for (let i = 0; i < total; i++) seen.add(L.deal(s, CATEGORIES).word);
+  assert.strictEqual(seen.size, total);
+  L.deal(s, CATEGORIES); // pool resets instead of failing
+  assert.strictEqual(s.used.length, 1);
+});
+
+function rigged(s, imposters) { L.deal(s, CATEGORIES); s.round.imposters = imposters; return s.round; }
+
+test('imposter not caught: imposter +2, round counted', () => {
+  const s = L.newSession(NAMES, ALL, 1);
+  rigged(s, ['Cat']);
+  assert.strictEqual(L.vote(s, ['Bob']), false);
+  assert.strictEqual(s.round.result, 'imposter-hidden');
+  assert.strictEqual(s.scores.Cat.points, 2);
+  assert.strictEqual(s.scores.Cat.imposterWins, 1);
+  assert.strictEqual(s.scores.Bob.points, 0);
+  assert.strictEqual(s.rounds, 1);
+  assert.strictEqual(s.imposterWins, 1);
+});
+
+test('imposter caught and misses the word: crew +1 each', () => {
+  const s = L.newSession(NAMES, ALL, 1);
+  rigged(s, ['Cat']);
+  assert.strictEqual(L.vote(s, ['Cat']), true);
+  assert.strictEqual(s.rounds, 0, 'not scored until the guess');
+  L.guess(s, false);
+  assert.strictEqual(s.round.result, 'crew');
+  for (const p of NAMES) assert.strictEqual(s.scores[p].points, p === 'Cat' ? 0 : 1);
+  assert.strictEqual(s.scores.Cat.imposter, 1);
+  assert.strictEqual(s.crewWins, 1);
+});
+
+test('imposter caught but guesses the word: imposter still wins', () => {
+  const s = L.newSession(NAMES, ALL, 1);
+  rigged(s, ['Ann']);
+  L.vote(s, ['Ann']);
+  L.guess(s, true);
+  assert.strictEqual(s.round.result, 'imposter-guessed');
+  assert.strictEqual(s.scores.Ann.points, 2);
+  assert.strictEqual(s.scores.Bob.points, 0);
+});
+
+test('two imposters: both must be caught', () => {
+  const s = L.newSession(NAMES, ALL, 2);
+  rigged(s, ['Ann', 'Dan']);
+  assert.strictEqual(L.vote(s, ['Ann', 'Bob']), false);
+  assert.strictEqual(s.scores.Ann.points, 2);
+  assert.strictEqual(s.scores.Dan.points, 2);
+  rigged(s, ['Ann', 'Dan']);
+  assert.strictEqual(L.vote(s, ['Dan', 'Ann']), true);
+  L.guess(s, false);
+  assert.strictEqual(s.scores.Bob.points, 1);
+  assert.strictEqual(s.rounds, 2);
+});
+
+test('standings sort by points, ties keep seating order', () => {
+  const s = L.newSession(NAMES, ALL, 1);
+  rigged(s, ['Eve']); L.vote(s, ['Ann']);
+  assert.deepStrictEqual(L.standings(s).map((p) => p.name), ['Eve', 'Ann', 'Bob', 'Cat', 'Dan']);
+});
+
+test('isValid accepts a real session and rejects junk', () => {
+  assert.ok(L.isValid(L.newSession(NAMES, ALL, 1)));
+  for (const v of [null, {}, { players: ['a'] }, 'x']) assert.ok(!L.isValid(v));
+});

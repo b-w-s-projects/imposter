@@ -1,0 +1,11 @@
+{
+  "name": "imposter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pass-the-phone party game: find the imposter.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "icons": "python3 tools/make_icons.py"
+  },
+  "license": "MIT"
+}

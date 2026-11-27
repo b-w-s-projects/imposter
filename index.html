@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+<title>Imposter</title>
+<meta name="description" content="Pass-the-phone party game: everyone knows the word except the imposter." />
+<meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f3f4f7" media="(prefers-color-scheme: light)" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Imposter" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icons/icon-180.png" />
+<link rel="icon" href="icons/icon-192.png" sizes="192x192" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ============ SETUP ============ -->
+  <main class="screen" id="setup" hidden>
+    <header class="masthead">
+      <div class="logo" aria-hidden="true">?</div>
+      <h1>Imposter</h1>
+      <p class="sub">Everyone knows the word, except one of you.</p>
+    </header>
+
+    <section class="card">
+      <div class="card-head"><h2>Players</h2><span class="count" id="playerCount"></span></div>
+      <div class="players" id="playerList"></div>
+      <button class="btn soft" id="addPlayer" type="button">+ Add player</button>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Categories</h2><button class="link" id="allCats" type="button">Select all</button></div>
+      <div class="chips" id="catList"></div>
+    </section>
+
+    <section class="card settings">
+      <div class="row">
+        <div><b>Imposters</b><span class="muted">Up to <span id="maxImp">1</span> for this group</span></div>
+        <div class="stepper">
+          <button type="button" id="impMinus" aria-label="Fewer imposters">−</button>
+          <span id="impCount">1</span>
+          <button type="button" id="impPlus" aria-label="More imposters">+</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="error" id="setupError" role="alert"></p>
+    <button class="btn primary sticky" id="startBtn" type="button">Start session</button>
+  </main>
+
+  <!-- ============ PASS ============ -->
+  <main class="screen center" id="pass" hidden>
+    <p class="step" id="passStep"></p>
+    <div class="avatar" id="passAvatar"></div>
+    <h1 class="big">Pass to <span id="passName"></span></h1>
+    <p class="sub">Don't let anyone else see the screen.</p>
+    <button class="btn primary" id="revealBtn" type="button">I'm <span id="revealName"></span>, show me</button>
+  </main>
+
+  <!-- ============ CARD ============ -->
+  <main class="screen center" id="cardScreen" hidden>
+    <div class="secret" id="secret"></div>
+    <button class="btn primary" id="hideBtn" type="button">Got it, hide</button>
+  </main>
+
+  <!-- ============ CLUES ============ -->
+  <main class="screen center" id="clues" hidden>
+    <p class="step">Round <span id="clueRound"></span></p>
+    <h1 class="big">Give your clues</h1>
+    <p class="sub">One word or a short phrase each. Prove you know the word without giving it away.</p>
+    <div class="starter">
+      <span class="muted">Goes first</span>
+      <b id="starterName"></b>
+    </div>
+    <ol class="order" id="order"></ol>
+    <button class="btn primary" id="toVote" type="button">Time to vote</button>
+  </main>
+
+  <!-- ============ VOTE ============ -->
+  <main class="screen" id="voteScreen" hidden>
+    <header class="masthead left">
+      <h1>Who's the imposter?</h1>
+      <p class="sub" id="voteHint"></p>
+    </header>
+    <div class="vote-list" id="voteList"></div>
+    <button class="btn primary sticky" id="lockVote" type="button" disabled>Lock in vote</button>
+  </main>
+
+  <!-- ============ GUESS ============ -->
+  <main class="screen center" id="guessScreen" hidden>
+    <div class="badge good">Caught!</div>
+    <h1 class="big" id="caughtTitle"></h1>
+    <p class="sub">One last chance: the imposter says what they think the word is. Then tap the answer to check.</p>
+    <button class="btn soft" id="peekWord" type="button">Show the word</button>
+    <div class="word-reveal" id="guessWord" hidden></div>
+    <div class="two" id="guessBtns" hidden>
+      <button class="btn danger" id="guessRight" type="button">They got it</button>
+      <button class="btn primary" id="guessWrong" type="button">They missed</button>
+    </div>
+  </main>
+
+  <!-- ============ RESULT ============ -->
+  <main class="screen" id="result" hidden>
+    <section class="banner" id="banner"></section>
+
+    <section class="card">
+      <div class="card-head"><h2>Scoreboard</h2><span class="count" id="roundsPlayed"></span></div>
+      <div class="split" id="split"></div>
+      <ol class="standings" id="standings"></ol>
+      <p class="muted small">Crew +1 each when every imposter is caught and the word is safe. Imposter +2 for surviving the vote or guessing the word.</p>
+    </section>
+
+    <div class="actions">
+      <button class="btn primary" id="nextRound" type="button">Next round</button>
+      <button class="btn ghost" id="resetBtn" type="button">Reset session</button>
+    </div>
+  </main>
+
+  <!-- ============ IN-ROUND MENU ============ -->
+  <button class="menu-btn" id="menuBtn" type="button" aria-label="Game menu" hidden><span></span><span></span><span></span></button>
+  <div class="sheet-backdrop" id="menu" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+      <h2 id="menuTitle">Game menu</h2>
+      <p>Skipping deals a new word and imposter. The skipped round isn't scored.</p>
+      <button class="btn primary" id="skipRound" type="button">Skip this round</button>
+      <button class="btn danger" id="menuReset" type="button">Reset session</button>
+      <button class="btn ghost" id="menuClose" type="button">Keep playing</button>
+    </div>
+  </div>
+
+  <!-- ============ CONFIRM ============ -->
+  <div class="sheet-backdrop" id="confirm" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">Reset session?</h2>
+      <p>This clears all scores and the round count. Player names and categories stay filled in so you can edit them.</p>
+      <button class="btn danger" id="confirmYes" type="button">Reset</button>
+      <button class="btn ghost" id="confirmNo" type="button">Cancel</button>
+    </div>
+  </div>
+
+  <script src="words.js"></script>
+  <script src="logic.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
