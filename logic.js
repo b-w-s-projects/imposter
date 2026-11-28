@@ -88,7 +88,7 @@
     return s.narrator ? s.players[((s.narratorIndex || 0) % s.players.length + s.players.length) % s.players.length] : null;
   }
 
-  /** Deal a new round: word, imposters, a random first clue-giver.
+  /** Deal a new round: word, imposters, and a fully shuffled speaking order.
    *  Anyone can go first, imposters included: it makes for funny rounds.
    *  In narrator mode pass { word, category } typed by the narrator; the narrator sits the round out. */
   function deal(s, bank, rand = randInt, custom = null) {
@@ -106,14 +106,15 @@
     s.round = {
       category, word, imposters, players, narrator,
       revealIndex: 0,                 // whose turn it is to look at the phone
-      starter: players[rand(players.length)],
-      firstStarter: null,             // set below: who opened lap 1; later laps keep that order
+      order: sample(players.length, players.length, rand).map((i) => players[i]), // speaking order, shuffled each round
+      starter: null,                  // set below: first in the order
+      firstStarter: null,
       lap: 1,                         // clue lap; a new lap starts after each vote that doesn't end the round
       out: [],                        // crewmates voted out (sit out the rest of the round)
       caught: [],                     // imposters voted out so far
       lastOut: null, guessed: null, result: null,
     };
-    s.round.firstStarter = s.round.starter;
+    s.round.starter = s.round.firstStarter = s.round.order[0];
     return s.round;
   }
 
@@ -125,10 +126,10 @@
     return { imposter: false, category: r.category, word: r.word };
   }
 
-  /** Players still in the round: not voted out, not caught. */
+  /** Players still in the round (not voted out, not caught), in this round's speaking order. */
   function active(s) {
     const r = s.round;
-    return r.players.filter((p) => !(r.out || []).includes(p) && !(r.caught || []).includes(p));
+    return (r.order || r.players).filter((p) => !(r.out || []).includes(p) && !(r.caught || []).includes(p));
   }
 
   /** The group votes one player out. Returns what happened:
@@ -136,8 +137,7 @@
    *  'imposter-out'  an imposter is out but more remain; another clue lap starts
    *  'caught'        every imposter is out; they get one guess at the word
    *  'imposter-wins' only as many crew as imposters remain, so the imposters win
-   *  Every new lap keeps the first lap's order: it starts with the original first speaker,
-   *  or the next player still in after them if they're out. */
+   *  Every new lap keeps the first lap's shuffled order, skipping whoever is out. */
   function voteOut(s, name) {
     const r = s.round;
     r.out = r.out || []; r.caught = r.caught || [];
@@ -156,13 +156,14 @@
     }
     if (outcome === 'imposter-wins') finish(s, 'imposter-hidden');
     else if (outcome !== 'caught') {
-      const left = active(s);
-      const first = r.firstStarter || r.starter;
-      const at = r.players.indexOf(first);
       r.lap += 1;
-      for (let k = 0; k < r.players.length; k++) {
-        const p = r.players[(at + k) % r.players.length];
-        if (left.includes(p)) { r.starter = p; break; }
+      if (r.order) r.starter = active(s)[0];
+      else { // rounds saved before the shuffled order existed: go around the seating from the first speaker
+        const left = active(s), at = r.players.indexOf(r.firstStarter || r.starter);
+        for (let k = 0; k < r.players.length; k++) {
+          const p = r.players[(at + k) % r.players.length];
+          if (left.includes(p)) { r.starter = p; break; }
+        }
       }
     }
     return outcome;
