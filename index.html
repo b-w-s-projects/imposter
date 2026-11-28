@@ -99,7 +99,7 @@
 
   <!-- ============ CLUES ============ -->
   <main class="screen center" id="clues" hidden>
-    <p class="step">Round <span id="clueRound"></span></p>
+    <p class="step" id="clueRound"></p>
     <h1 class="big">Give your clues</h1>
     <p class="sub">One word or a short phrase each. Prove you know the word without giving it away.</p>
     <div class="starter">
@@ -107,6 +107,7 @@
       <b id="starterName"></b>
     </div>
     <ol class="order" id="order"></ol>
+    <ul class="out-list" id="outList" hidden></ul>
     <button class="btn primary" id="toVote" type="button">Time to vote</button>
   </main>
 
@@ -118,6 +119,15 @@
     </header>
     <div class="vote-list" id="voteList"></div>
     <button class="btn primary sticky" id="lockVote" type="button" disabled>Lock in vote</button>
+  </main>
+
+  <!-- ============ VOTED OUT (round continues) ============ -->
+  <main class="screen center" id="outScreen" hidden>
+    <div class="badge" id="outBadge"></div>
+    <div class="avatar" id="outAvatar"></div>
+    <h1 class="big" id="outTitle"></h1>
+    <p class="sub" id="outSub"></p>
+    <button class="btn primary" id="nextLap" type="button">Next clue round</button>
   </main>
 
   <!-- ============ GUESS ============ -->
@@ -141,7 +151,7 @@
       <div class="card-head"><h2>Scoreboard</h2><span class="count" id="roundsPlayed"></span></div>
       <div class="split" id="split"></div>
       <ol class="standings" id="standings"></ol>
-      <p class="muted small">Crew +1 each when every imposter is caught and the word is safe. Imposter +2 for surviving the vote or guessing the word.</p>
+      <p class="muted small">Crew +1 each (even if voted out) when every imposter is caught and the word is safe. Imposter +2 for outlasting the crew or guessing the word, plus 1 for each crewmate voted out.</p>
     </section>
 
     <div class="actions">

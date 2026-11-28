@@ -27,11 +27,11 @@
   const saveForm = () => write(SETUP_KEY, form);
 
   // ---------- screens ----------
-  const SCREENS = ['setup', 'narrate', 'pass', 'cardScreen', 'clues', 'voteScreen', 'guessScreen', 'result'];
+  const SCREENS = ['setup', 'narrate', 'pass', 'cardScreen', 'clues', 'voteScreen', 'outScreen', 'guessScreen', 'result'];
   function show(id) {
     SCREENS.forEach((x) => ($(x).hidden = x !== id));
     // The menu is for mid-round; the card screen stays clean so nothing distracts from the secret.
-    $('menuBtn').hidden = !['narrate', 'pass', 'clues', 'voteScreen', 'guessScreen'].includes(id);
+    $('menuBtn').hidden = !['narrate', 'pass', 'clues', 'voteScreen', 'outScreen', 'guessScreen'].includes(id);
     window.scrollTo(0, 0);
   }
 
@@ -39,9 +39,11 @@
     if (!s) return renderSetup();
     const r = s.round;
     if (!r) return startRound();
+    // Rounds saved by an older version have no elimination state yet.
+    if (r.word) { if (!Array.isArray(r.out)) r.out = []; if (!Array.isArray(r.caught)) r.caught = []; r.lap = r.lap || 1; }
     // Never resume onto a secret card after a reload: drop back to the pass screen.
     const phase = r.phase === 'card' ? 'pass' : r.phase;
-    ({ narrate: renderNarrate, pass: renderPass, clues: renderClues, vote: renderVote, guess: renderGuess, result: renderResult })[phase]();
+    ({ narrate: renderNarrate, pass: renderPass, clues: renderClues, vote: renderVote, out: renderOut, guess: renderGuess, result: renderResult })[phase]();
   }
 
   // Players taking part in the current round (excludes the narrator).
@@ -225,54 +227,73 @@
   function renderClues() {
     const r = s.round;
     show('clues');
-    $('clueRound').textContent = s.rounds + 1 + (r.narrator ? ` · Narrator: ${r.narrator}` : '');
+    const bits = [`Round ${s.rounds + 1}`];
+    if (r.lap > 1) bits.push(`Clue round ${r.lap}`);
+    if (r.narrator) bits.push(`Narrator: ${r.narrator}`);
+    $('clueRound').textContent = bits.join(' · ');
     $('starterName').textContent = r.starter;
-    const ps = roundPlayers();
-    const start = ps.indexOf(r.starter);
+    const ps = L.active(s);
+    const start = Math.max(0, ps.indexOf(r.starter));
     const order = ps.map((_, i) => ps[(start + i) % ps.length]);
     $('order').classList.toggle('two-col', order.length > 6);
     $('order').innerHTML = order.map((p, i) => `<li${i ? '' : ' class="first"'}><span class="num">${i + 1}</span><span class="nm">${esc(p)}</span></li>`).join('');
+    const gone = [...r.out, ...r.caught];
+    $('outList').hidden = !gone.length;
+    $('outList').innerHTML = gone.length ? '<li class="lbl">Out</li>' + gone.map((p) => `<li>${esc(p)}</li>`).join('') : '';
   }
-  $('toVote').addEventListener('click', () => { s.round.phase = 'vote'; s.round.picks = []; save(); renderVote(); });
+  $('toVote').addEventListener('click', () => { s.round.phase = 'vote'; s.round.pick = null; save(); renderVote(); });
 
-  // ---------- vote ----------
+  // ---------- vote: one player out per vote ----------
   function renderVote() {
     const r = s.round;
-    const need = s.imposters;
-    r.picks = r.picks || [];
     show('voteScreen');
-    $('voteHint').textContent = need === 1
-      ? 'Talk it over, then tap the player the group votes out.'
-      : `Talk it over, then tap the ${need} players the group votes out.`;
+    const hiding = r.imposters.length - r.caught.length;
+    $('voteHint').textContent = (r.caught.length ? `${hiding} imposter${hiding === 1 ? ' is' : 's are'} still hiding. ` : '')
+      + 'Talk it over, then tap the player the group votes out.';
     const list = $('voteList');
     list.innerHTML = '';
-    roundPlayers().forEach((p) => {
+    L.active(s).forEach((p) => {
       const b = document.createElement('button');
       b.type = 'button';
-      const on = r.picks.includes(p);
+      const on = r.pick === p;
       b.className = 'vote' + (on ? ' on' : '');
       b.setAttribute('aria-pressed', on);
       b.innerHTML = `<span class="avatar sm">${esc(p.charAt(0).toUpperCase())}</span><span class="vname">${esc(p)}</span><span class="tick" aria-hidden="true"></span>`;
-      b.addEventListener('click', () => {
-        if (r.picks.includes(p)) r.picks = r.picks.filter((x) => x !== p);
-        else if (need === 1) r.picks = [p];
-        else if (r.picks.length < need) r.picks.push(p);
-        save(); renderVote();
-      });
+      b.addEventListener('click', () => { r.pick = on ? null : p; save(); renderVote(); });
       list.appendChild(b);
     });
-    $('lockVote').disabled = r.picks.length !== need;
-    $('lockVote').textContent = r.picks.length === need ? `Vote out ${r.picks.join(' & ')}` : 'Lock in vote';
+    $('lockVote').disabled = !r.pick;
+    $('lockVote').textContent = r.pick ? `Vote out ${r.pick}` : 'Lock in vote';
   }
 
   $('lockVote').addEventListener('click', () => {
     const r = s.round;
-    const caught = L.vote(s, r.picks);
-    buzz(caught ? 25 : 40);
-    r.phase = caught ? 'guess' : 'result';
+    if (!r.pick) return;
+    const outcome = L.voteOut(s, r.pick);
+    r.pick = null;
+    buzz(outcome === 'crew-out' || outcome === 'imposter-wins' ? 40 : 25);
+    r.phase = outcome === 'caught' ? 'guess' : outcome === 'imposter-wins' ? 'result' : 'out';
     save();
-    caught ? renderGuess() : renderResult();
+    render();
   });
+
+  // ---------- voted out, round goes on ----------
+  function renderOut() {
+    const r = s.round;
+    const name = r.lastOut;
+    const wasImp = r.imposters.includes(name);
+    show('outScreen');
+    $('outBadge').className = 'badge ' + (wasImp ? 'good' : 'neutral');
+    $('outBadge').textContent = wasImp ? 'Caught one!' : 'Wrong person';
+    $('outAvatar').textContent = name.charAt(0).toUpperCase();
+    $('outTitle').textContent = wasImp ? `${name} was an imposter` : `${name} was not the imposter`;
+    const left = L.active(s).length;
+    const hiding = r.imposters.length - r.caught.length;
+    $('outSub').textContent = wasImp
+      ? `${name} sits out. ${hiding} more imposter${hiding === 1 ? '' : 's'} to find. ${left} players left.`
+      : `${name} sits out. ${left} players left. Everyone gives a new clue, then vote again.`;
+  }
+  $('nextLap').addEventListener('click', () => { s.round.phase = 'clues'; save(); renderClues(); });
 
   // ---------- guess ----------
   function renderGuess() {
@@ -301,10 +322,12 @@
     show('result');
     const who = r.imposters.map(esc).join(' & ');
     const verb = r.imposters.length === 1 ? 'was' : 'were';
+    const nOut = (r.out || []).length;
+    const outNote = nOut ? ` (${nOut} crew voted out)` : '';
     const head = {
       crew: ['good', 'Crew wins', `Caught ${who}, and the word stayed safe.`],
-      'imposter-hidden': ['bad', 'Imposter wins', `${who} ${verb} never caught.`],
-      'imposter-guessed': ['bad', 'Imposter wins', `${who} got caught but guessed the word.`],
+      'imposter-hidden': ['bad', 'Imposter wins', `${who} outlasted the crew${outNote}.`],
+      'imposter-guessed': ['bad', 'Imposter wins', `${who} got caught but guessed the word${outNote}.`],
     }[r.result];
     $('banner').className = 'banner ' + head[0];
     $('banner').innerHTML = `<span class="kicker">${head[1]}</span>
@@ -315,7 +338,7 @@
     $('split').innerHTML = `<div><b>${s.crewWins}</b><span>Crew wins</span></div><div><b>${s.imposterWins}</b><span>Imposter wins</span></div>`;
     const inRound = roundPlayers();
     const lastPoints = (p) => !inRound.includes(p) ? 0
-      : r.result === 'crew' ? (r.imposters.includes(p) ? 0 : L.POINTS_CREW) : (r.imposters.includes(p) ? L.POINTS_IMPOSTER : 0);
+      : r.result === 'crew' ? (r.imposters.includes(p) ? 0 : L.POINTS_CREW) : (r.imposters.includes(p) ? L.imposterPrize(r) : 0);
     $('standings').innerHTML = L.standings(s).map((p, i) => {
       const gain = lastPoints(p.name);
       return `<li class="${r.imposters.includes(p.name) ? 'was-imp' : ''}">
@@ -331,6 +354,7 @@
   function statLine(p) {
     const bits = [];
     if (p.imposter) bits.push(`Imposter ${p.imposter}× · won ${p.imposterWins}`);
+    if (p.votedOut) bits.push(`Wrongly voted out ${p.votedOut}×`);
     if (p.narrated) bits.push(`Narrated ${p.narrated}×`);
     return bits.length ? `<small>${bits.join(' · ')}</small>` : '';
   }

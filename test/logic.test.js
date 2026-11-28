@@ -82,22 +82,46 @@ test('words do not repeat within a session until the pool runs out', () => {
 
 function rigged(s, imposters) { L.deal(s, CATEGORIES); s.round.imposters = imposters; return s.round; }
 
-test('imposter not caught: imposter +2, round counted', () => {
+test('wrong vote: crewmate sits out, new lap, random starter among who is left', () => {
+  for (let k = 0; k < 100; k++) {
+    const s = L.newSession(NAMES, ALL, 1);
+    rigged(s, ['Cat']);
+    assert.strictEqual(L.voteOut(s, 'Bob'), 'crew-out');
+    assert.strictEqual(s.round.lap, 2);
+    assert.deepStrictEqual(L.active(s), ['Ann', 'Cat', 'Dan', 'Eve']);
+    assert.ok(L.active(s).includes(s.round.starter));
+    assert.strictEqual(s.rounds, 0, 'round still going');
+    assert.strictEqual(s.scores.Bob.votedOut, 1);
+    assert.throws(() => L.voteOut(s, 'Bob'), 'cannot vote out someone already out');
+  }
+});
+
+test('imposter wins once only one crewmate is left; +2 plus 1 per crewmate voted out', () => {
   const s = L.newSession(NAMES, ALL, 1);
   rigged(s, ['Cat']);
-  assert.strictEqual(L.vote(s, ['Bob']), false);
+  assert.strictEqual(L.voteOut(s, 'Ann'), 'crew-out');
+  assert.strictEqual(L.voteOut(s, 'Bob'), 'crew-out');
+  assert.strictEqual(L.voteOut(s, 'Dan'), 'imposter-wins'); // Cat + Eve left
   assert.strictEqual(s.round.result, 'imposter-hidden');
-  assert.strictEqual(s.scores.Cat.points, 2);
+  assert.strictEqual(s.scores.Cat.points, 2 + 3);
   assert.strictEqual(s.scores.Cat.imposterWins, 1);
-  assert.strictEqual(s.scores.Bob.points, 0);
+  assert.strictEqual(s.scores.Eve.points, 0);
   assert.strictEqual(s.rounds, 1);
   assert.strictEqual(s.imposterWins, 1);
 });
 
-test('imposter caught and misses the word: crew +1 each', () => {
+test('three players: one wrong vote hands the imposter the win', () => {
+  const s = L.newSession(['Ann', 'Bob', 'Cat'], ALL, 1);
+  rigged(s, ['Ann']);
+  assert.strictEqual(L.voteOut(s, 'Bob'), 'imposter-wins');
+  assert.strictEqual(s.scores.Ann.points, 3);
+});
+
+test('imposter caught and misses the word: every crewmate +1, including those voted out', () => {
   const s = L.newSession(NAMES, ALL, 1);
   rigged(s, ['Cat']);
-  assert.strictEqual(L.vote(s, ['Cat']), true);
+  L.voteOut(s, 'Bob');
+  assert.strictEqual(L.voteOut(s, 'Cat'), 'caught');
   assert.strictEqual(s.rounds, 0, 'not scored until the guess');
   L.guess(s, false);
   assert.strictEqual(s.round.result, 'crew');
@@ -106,32 +130,49 @@ test('imposter caught and misses the word: crew +1 each', () => {
   assert.strictEqual(s.crewWins, 1);
 });
 
-test('imposter caught but guesses the word: imposter still wins', () => {
+test('imposter caught but guesses the word: imposter wins, keeps the voted-out bonus', () => {
   const s = L.newSession(NAMES, ALL, 1);
   rigged(s, ['Ann']);
-  L.vote(s, ['Ann']);
+  L.voteOut(s, 'Eve');
+  L.voteOut(s, 'Ann');
   L.guess(s, true);
   assert.strictEqual(s.round.result, 'imposter-guessed');
-  assert.strictEqual(s.scores.Ann.points, 2);
+  assert.strictEqual(s.scores.Ann.points, 3);
   assert.strictEqual(s.scores.Bob.points, 0);
 });
 
-test('two imposters: both must be caught', () => {
-  const s = L.newSession(NAMES, ALL, 2);
-  rigged(s, ['Ann', 'Dan']);
-  assert.strictEqual(L.vote(s, ['Ann', 'Bob']), false);
-  assert.strictEqual(s.scores.Ann.points, 2);
-  assert.strictEqual(s.scores.Dan.points, 2);
-  rigged(s, ['Ann', 'Dan']);
-  assert.strictEqual(L.vote(s, ['Dan', 'Ann']), true);
+test('first try catch: imposter guess fails, crew +1', () => {
+  const s = L.newSession(NAMES, ALL, 1);
+  rigged(s, ['Dan']);
+  assert.strictEqual(L.voteOut(s, 'Dan'), 'caught');
   L.guess(s, false);
-  assert.strictEqual(s.scores.Bob.points, 1);
-  assert.strictEqual(s.rounds, 2);
+  assert.strictEqual(s.scores.Ann.points, 1);
+  assert.strictEqual(s.scores.Dan.points, 0);
+});
+
+test('two imposters: round continues after the first is caught, both must be caught', () => {
+  const s = L.newSession(['A', 'B', 'C', 'D', 'E', 'F', 'G'], ALL, 2);
+  rigged(s, ['A', 'D']);
+  assert.strictEqual(L.voteOut(s, 'A'), 'imposter-out');
+  assert.ok(!L.active(s).includes('A'));
+  assert.ok(L.active(s).includes(s.round.starter));
+  assert.strictEqual(L.voteOut(s, 'B'), 'crew-out');
+  assert.strictEqual(L.voteOut(s, 'D'), 'caught');
+  L.guess(s, false);
+  for (const p of ['B', 'C', 'E', 'F', 'G']) assert.strictEqual(s.scores[p].points, 1);
+});
+
+test('two imposters win when they equal the crew left', () => {
+  const s = L.newSession(['A', 'B', 'C', 'D', 'E'], ALL, 2);
+  rigged(s, ['A', 'B']);
+  assert.strictEqual(L.voteOut(s, 'C'), 'imposter-wins'); // A, B vs D, E
+  assert.strictEqual(s.scores.A.points, 3);
+  assert.strictEqual(s.scores.B.points, 3);
 });
 
 test('standings sort by points, ties keep seating order', () => {
   const s = L.newSession(NAMES, ALL, 1);
-  rigged(s, ['Eve']); L.vote(s, ['Ann']);
+  rigged(s, ['Eve']); L.voteOut(s, 'Ann'); L.voteOut(s, 'Bob'); L.voteOut(s, 'Cat');
   assert.deepStrictEqual(L.standings(s).map((p) => p.name), ['Eve', 'Ann', 'Bob', 'Cat', 'Dan']);
 });
 
@@ -176,7 +217,9 @@ test('narrator scores nothing on a crew win and is counted as having narrated', 
   s.narratorIndex = 0; // Ann narrates
   L.deal(s, CATEGORIES, undefined, { word: 'Tacos' });
   s.round.imposters = ['Eve'];
-  L.vote(s, ['Eve']);
+  L.voteOut(s, 'Bob');
+  assert.ok(!L.active(s).includes('Ann'), 'narrator is never in play');
+  L.voteOut(s, 'Eve');
   L.guess(s, false);
   assert.strictEqual(s.scores.Ann.points, 0);
   assert.strictEqual(s.scores.Ann.narrated, 1);

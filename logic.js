@@ -5,7 +5,8 @@
   const MIN_PLAYERS = 3;
   const MAX_PLAYERS = 12;
   const POINTS_CREW = 1;      // each crewmate when every imposter is caught and the word is safe
-  const POINTS_IMPOSTER = 2;  // each imposter when they survive the vote or guess the word
+  const POINTS_IMPOSTER = 2;  // each imposter when they outlast the crew or guess the word
+  const POINTS_PER_OUT = 1;   // imposter bonus for each crewmate the group wrongly voted out
 
   const cryptoObj = (typeof globalThis !== 'undefined' && globalThis.crypto) || require('crypto').webcrypto;
 
@@ -62,7 +63,7 @@
       imposters,
       narrator: !!narrator,                          // one person picks the word each round and sits out
       narratorIndex: 0,                              // rotates one seat each round
-      scores: Object.fromEntries(players.map((p) => [p, { points: 0, imposter: 0, imposterWins: 0, narrated: 0 }])),
+      scores: Object.fromEntries(players.map((p) => [p, { points: 0, imposter: 0, imposterWins: 0, narrated: 0, votedOut: 0 }])),
       rounds: 0,
       crewWins: 0,
       imposterWins: 0,
@@ -106,7 +107,10 @@
       category, word, imposters, players, narrator,
       revealIndex: 0,                 // whose turn it is to look at the phone
       starter: players[rand(players.length)],
-      votes: null, caught: null, guessed: null, result: null,
+      lap: 1,                         // clue lap; a new lap starts after each vote that doesn't end the round
+      out: [],                        // crewmates voted out (sit out the rest of the round)
+      caught: [],                     // imposters voted out so far
+      lastOut: null, guessed: null, result: null,
     };
     return s.round;
   }
@@ -119,14 +123,45 @@
     return { imposter: false, category: r.category, word: r.word };
   }
 
-  /** Record the group's vote (array of player names, one per imposter). Returns true if every imposter was caught. */
-  function vote(s, accused) {
+  /** Players still in the round: not voted out, not caught. */
+  function active(s) {
     const r = s.round;
-    r.votes = accused.slice();
-    r.caught = r.imposters.every((p) => accused.includes(p));
-    if (!r.caught) finish(s, 'imposter-hidden');
-    return r.caught;
+    return r.players.filter((p) => !(r.out || []).includes(p) && !(r.caught || []).includes(p));
   }
+
+  /** The group votes one player out. Returns what happened:
+   *  'crew-out'      a crewmate is out; another clue lap starts
+   *  'imposter-out'  an imposter is out but more remain; another clue lap starts
+   *  'caught'        every imposter is out; they get one guess at the word
+   *  'imposter-wins' only as many crew as imposters remain, so the imposters win
+   *  Every new lap gets a fresh random first speaker among who's left (imposters included). */
+  function voteOut(s, name, rand = randInt) {
+    const r = s.round;
+    r.out = r.out || []; r.caught = r.caught || [];
+    if (!active(s).includes(name)) throw new Error('not an active player');
+    r.lastOut = name;
+    let outcome;
+    if (r.imposters.includes(name)) {
+      r.caught.push(name);
+      outcome = r.caught.length === r.imposters.length ? 'caught' : 'imposter-out';
+    } else {
+      r.out.push(name);
+      s.scores[name].votedOut = (s.scores[name].votedOut || 0) + 1;
+      const left = active(s);
+      const crewLeft = left.filter((p) => !r.imposters.includes(p)).length;
+      outcome = crewLeft <= left.length - crewLeft ? 'imposter-wins' : 'crew-out';
+    }
+    if (outcome === 'imposter-wins') finish(s, 'imposter-hidden');
+    else if (outcome !== 'caught') {
+      const left = active(s);
+      r.lap += 1;
+      r.starter = left[rand(left.length)];
+    }
+    return outcome;
+  }
+
+  /** Points each imposter earns when the imposters win this round. */
+  function imposterPrize(r) { return POINTS_IMPOSTER + POINTS_PER_OUT * (r.out || []).length; }
 
   /** After a successful vote, the imposters get one guess at the word. */
   function guess(s, correct) {
@@ -146,7 +181,8 @@
       for (const p of players) if (!r.imposters.includes(p)) s.scores[p].points += POINTS_CREW;
     } else {
       s.imposterWins += 1;
-      for (const p of r.imposters) { s.scores[p].points += POINTS_IMPOSTER; s.scores[p].imposterWins += 1; }
+      const prize = imposterPrize(r);
+      for (const p of r.imposters) { s.scores[p].points += prize; s.scores[p].imposterWins += 1; }
     }
   }
 
@@ -165,9 +201,9 @@
   }
 
   const api = {
-    MIN_PLAYERS, MAX_PLAYERS, POINTS_CREW, POINTS_IMPOSTER,
+    MIN_PLAYERS, MAX_PLAYERS, POINTS_CREW, POINTS_IMPOSTER, POINTS_PER_OUT,
     randInt, sample, maxImposters, playingCount, cleanName, validateSetup,
-    newSession, pickWord, currentNarrator, deal, cardFor, vote, guess, standings, isValid,
+    newSession, pickWord, currentNarrator, deal, cardFor, active, voteOut, imposterPrize, guess, standings, isValid,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.IMP = api;
