@@ -186,9 +186,13 @@ h2 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
 }
 .starter b { font-size: 24px; letter-spacing: -0.02em; }
 .starter .muted { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }
-.order { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.order li { font-size: 14px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); padding: 5px 11px; border-radius: 99px; }
-.order li:not(:last-child)::after { content: "→"; margin-left: 8px; opacity: 0.5; }
+.order { list-style: none; padding: 0; margin: 14px auto 0; width: 100%; max-width: 360px; display: grid; grid-template-columns: 1fr; gap: 8px; text-align: left; }
+.order.two-col { grid-template-columns: 1fr 1fr; max-width: 420px; }
+.order li { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--line); padding: 10px 14px; border-radius: 16px; min-width: 0; }
+.order li .num { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
+.order li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order li.first { background: var(--accent-soft); border-color: transparent; }
+.order li.first .num { background: var(--accent); color: #fff; }
 
 /* ---------- vote ---------- */
 .vote-list { display: flex; flex-direction: column; gap: 8px; }

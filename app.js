@@ -230,7 +230,8 @@
     const ps = roundPlayers();
     const start = ps.indexOf(r.starter);
     const order = ps.map((_, i) => ps[(start + i) % ps.length]);
-    $('order').innerHTML = order.map((p) => `<li>${esc(p)}</li>`).join('');
+    $('order').classList.toggle('two-col', order.length > 6);
+    $('order').innerHTML = order.map((p, i) => `<li${i ? '' : ' class="first"'}><span class="num">${i + 1}</span><span class="nm">${esc(p)}</span></li>`).join('');
   }
   $('toVote').addEventListener('click', () => { s.round.phase = 'vote'; s.round.picks = []; save(); renderVote(); });
 
