@@ -107,11 +107,13 @@
       category, word, imposters, players, narrator,
       revealIndex: 0,                 // whose turn it is to look at the phone
       starter: players[rand(players.length)],
+      firstStarter: null,             // set below: who opened lap 1; later laps keep that order
       lap: 1,                         // clue lap; a new lap starts after each vote that doesn't end the round
       out: [],                        // crewmates voted out (sit out the rest of the round)
       caught: [],                     // imposters voted out so far
       lastOut: null, guessed: null, result: null,
     };
+    s.round.firstStarter = s.round.starter;
     return s.round;
   }
 
@@ -134,8 +136,9 @@
    *  'imposter-out'  an imposter is out but more remain; another clue lap starts
    *  'caught'        every imposter is out; they get one guess at the word
    *  'imposter-wins' only as many crew as imposters remain, so the imposters win
-   *  Every new lap gets a fresh random first speaker among who's left (imposters included). */
-  function voteOut(s, name, rand = randInt) {
+   *  Every new lap keeps the first lap's order: it starts with the original first speaker,
+   *  or the next player still in after them if they're out. */
+  function voteOut(s, name) {
     const r = s.round;
     r.out = r.out || []; r.caught = r.caught || [];
     if (!active(s).includes(name)) throw new Error('not an active player');
@@ -154,8 +157,13 @@
     if (outcome === 'imposter-wins') finish(s, 'imposter-hidden');
     else if (outcome !== 'caught') {
       const left = active(s);
+      const first = r.firstStarter || r.starter;
+      const at = r.players.indexOf(first);
       r.lap += 1;
-      r.starter = left[rand(left.length)];
+      for (let k = 0; k < r.players.length; k++) {
+        const p = r.players[(at + k) % r.players.length];
+        if (left.includes(p)) { r.starter = p; break; }
+      }
     }
     return outcome;
   }

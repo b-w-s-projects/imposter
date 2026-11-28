@@ -82,18 +82,33 @@ test('words do not repeat within a session until the pool runs out', () => {
 
 function rigged(s, imposters) { L.deal(s, CATEGORIES); s.round.imposters = imposters; return s.round; }
 
-test('wrong vote: crewmate sits out, new lap, random starter among who is left', () => {
+test('wrong vote: crewmate sits out, new lap keeps the first lap order', () => {
   for (let k = 0; k < 100; k++) {
     const s = L.newSession(NAMES, ALL, 1);
     rigged(s, ['Cat']);
+    s.round.starter = s.round.firstStarter = 'Dan';
     assert.strictEqual(L.voteOut(s, 'Bob'), 'crew-out');
     assert.strictEqual(s.round.lap, 2);
     assert.deepStrictEqual(L.active(s), ['Ann', 'Cat', 'Dan', 'Eve']);
-    assert.ok(L.active(s).includes(s.round.starter));
+    assert.strictEqual(s.round.starter, 'Dan', 'same first speaker');
     assert.strictEqual(s.rounds, 0, 'round still going');
     assert.strictEqual(s.scores.Bob.votedOut, 1);
     assert.throws(() => L.voteOut(s, 'Bob'), 'cannot vote out someone already out');
   }
+});
+
+test('if the first speaker is voted out, the next player in the original order starts', () => {
+  const s = L.newSession(NAMES, ALL, 1);
+  rigged(s, ['Ann']);
+  s.round.starter = s.round.firstStarter = 'Eve';
+  L.voteOut(s, 'Eve');
+  assert.strictEqual(s.round.starter, 'Ann'); // wraps around: Eve -> Ann
+  L.voteOut(s, 'Bob');
+  assert.strictEqual(s.round.starter, 'Ann');
+  const r2 = L.newSession(NAMES, ALL, 1); rigged(r2, ['Eve']);
+  r2.round.starter = r2.round.firstStarter = 'Bob';
+  L.voteOut(r2, 'Bob'); L.voteOut(r2, 'Cat');
+  assert.strictEqual(r2.round.starter, 'Dan');
 });
 
 test('imposter wins once only one crewmate is left; +2 plus 1 per crewmate voted out', () => {
